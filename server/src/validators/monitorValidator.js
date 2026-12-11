@@ -4,7 +4,7 @@ const { z } = require("zod");
 const createMonitorSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
 
-  url: z.string().url("Enter a valid URL"),
+  url: z.string().url("Enter a valid URL").refine((value) => { try { const u = new URL(value); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password; } catch { return false; } }, "Only public HTTP/HTTPS URLs are allowed"),
 
   method: z.enum(["GET", "HEAD", "POST"]).default("GET"),
 

@@ -48,6 +48,53 @@ const monitorSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+
+    // SSL certificate monitoring information
+    ssl: {
+      status: {
+        type: String,
+        enum: [
+          "unknown",
+          "valid",
+          "expiring",
+          "expired",
+          "invalid",
+          "not_applicable",
+          "error",
+        ],
+        default: "unknown",
+      },
+
+      issuer: {
+        type: String,
+        default: null,
+      },
+
+      subject: {
+        type: String,
+        default: null,
+      },
+
+      expiresAt: {
+        type: Date,
+        default: null,
+      },
+
+      daysRemaining: {
+        type: Number,
+        default: null,
+      },
+
+      lastCheckedAt: {
+        type: Date,
+        default: null,
+      },
+
+      error: {
+        type: String,
+        default: null,
+      },
+    },
   },
   {
     timestamps: true,
@@ -55,6 +102,3 @@ const monitorSchema = new mongoose.Schema(
 );
 
 module.exports = mongoose.model("Monitor", monitorSchema);
-
-
-

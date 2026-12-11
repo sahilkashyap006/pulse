@@ -8,6 +8,7 @@ const Incident = require("../models/Incident");
 
 const authMiddleware = require("../middleware/authMiddleware");
 const monitorQueue = require("../queues/monitorQueue");
+const { assertPublicHttpUrl } = require("../utils/urlSafety");
 
 const {
   createMonitorSchema,
@@ -76,6 +77,12 @@ router.post("/", async (req, res) => {
       });
     }
 
+    try {
+      await assertPublicHttpUrl(result.data.url);
+    } catch (urlError) {
+      return res.status(400).json({ success: false, message: urlError.message });
+    }
+
     const monitor = await Monitor.create({
       ...result.data,
       userId: req.userId,
@@ -108,6 +115,14 @@ router.put("/:id", async (req, res) => {
         success: false,
         errors: result.error.issues.map((issue) => issue.message),
       });
+    }
+
+    if (result.data.url) {
+      try {
+        await assertPublicHttpUrl(result.data.url);
+      } catch (urlError) {
+        return res.status(400).json({ success: false, message: urlError.message });
+      }
     }
 
     const monitor = await Monitor.findOneAndUpdate(
@@ -171,7 +186,11 @@ router.delete("/:id", async (req, res) => {
     // Remove scheduled checks before deleting
     await removeMonitorSchedule(monitor._id.toString());
 
-    await Monitor.findByIdAndDelete(monitor._id);
+    await Promise.all([
+      Check.deleteMany({ monitorId: monitor._id }),
+      Incident.deleteMany({ monitorId: monitor._id }),
+      Monitor.findByIdAndDelete(monitor._id),
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -365,6 +384,7 @@ router.get("/:id/stats", async (req, res) => {
         failedChecks,
         uptimePercentage: Number(uptimePercentage.toFixed(2)),
         averageResponseTimeMs: averageResponseTime,
+        responseTimeSampleCount: responseTime.length ? await Check.countDocuments({ monitorId: monitor._id, responseTimeMs: { $ne: null } }) : 0,
       },
     });
   } catch (error) {
@@ -374,6 +394,58 @@ router.get("/:id/stats", async (req, res) => {
       success: false,
       message: "Failed to fetch monitor statistics",
     });
+  }
+});
+
+
+// GET hourly uptime history for the authenticated user's monitors (last 24 hours).
+router.get("/history/uptime", async (req, res) => {
+  try {
+    const hours = Math.min(Math.max(Number(req.query.hours) || 24, 1), 168);
+    const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+    const ownedMonitors = await Monitor.find({ userId: req.userId }).select("_id");
+    const monitorIds = ownedMonitors.map((m) => m._id);
+    const rows = await Check.aggregate([
+      { $match: { monitorId: { $in: monitorIds }, ts: { $gte: since } } },
+      {
+        $group: {
+          _id: {
+            year: { $year: "$ts" },
+            month: { $month: "$ts" },
+            day: { $dayOfMonth: "$ts" },
+            hour: { $hour: "$ts" },
+          },
+          total: { $sum: 1 },
+          successful: { $sum: { $cond: ["$ok", 1, 0] } },
+        },
+      },
+      { $sort: { "_id.year": 1, "_id.month": 1, "_id.day": 1, "_id.hour": 1 } },
+    ]);
+    const buckets = new Map(rows.map((row) => {
+      const d = new Date(Date.UTC(row._id.year, row._id.month - 1, row._id.day, row._id.hour));
+      return [d.toISOString().slice(0, 13), {
+        timestamp: d.toISOString(),
+        uptime: Number(((row.successful / row.total) * 100).toFixed(2)),
+        totalChecks: row.total,
+      }];
+    }));
+    const history = [];
+    const start = new Date(since);
+    start.setUTCMinutes(0, 0, 0);
+    for (let i = 0; i <= hours; i += 1) {
+      const d = new Date(start.getTime() + i * 3600000);
+      const key = d.toISOString().slice(0, 13);
+      const point = buckets.get(key);
+      history.push(point || {
+        timestamp: d.toISOString(),
+        uptime: null,
+        totalChecks: 0,
+      });
+    }
+    res.json({ success: true, hours, history });
+  } catch (error) {
+    console.error("Uptime history error:", error.message);
+    res.status(500).json({ success: false, message: "Failed to fetch uptime history" });
   }
 });
 
