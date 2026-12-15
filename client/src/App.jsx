@@ -1,70 +1,131 @@
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  Activity, LayoutDashboard, Globe, AlertTriangle,
-  Settings, Plus, Search, Bell, ArrowUpRight,
-  CheckCircle2, Clock, MoreHorizontal, Zap, LogOut,
-  Pause, Play, Trash2, X, RefreshCw
+  Activity,
+  LayoutDashboard,
+  Globe,
+  AlertTriangle,
+  Plus,
+  Search,
+  CheckCircle2,
+  Clock,
+  Zap,
+  LogOut,
+  Pause,
+  Play,
+  Trash2,
+  X,
+  RefreshCw,
+  Pencil,
+  Sun,
+  Moon,
+  ExternalLink,
+  ShieldCheck,
+  Settings,
+  ArrowUpRight,
 } from "lucide-react";
 import {
-  AreaChart, Area, XAxis, YAxis, Tooltip,
-  ResponsiveContainer, CartesianGrid
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
 } from "recharts";
 
+import RealtimeMonitorSync from "./components/RealtimeMonitorSync";
+import TelegramSettings from "./components/TelegramSettings";
 import api from "./api/axios";
 import { useAuth } from "./context/AuthContext";
+import "./App.css";
 
 function getSslDisplay(ssl) {
-  if (!ssl) {
-    return {
-      label: "Pending",
-      color: "bg-slate-100 text-slate-600",
-    };
-  }
+  if (!ssl) return { label: "Pending", type: "pending" };
 
   const styles = {
-    valid: {
-      label: "Valid",
-      color: "bg-emerald-50 text-emerald-700",
-    },
-    expiring: {
-      label: "Expiring",
-      color: "bg-amber-50 text-amber-700",
-    },
-    expired: {
-      label: "Expired",
-      color: "bg-red-50 text-red-700",
-    },
-    invalid: {
-      label: "Invalid",
-      color: "bg-red-50 text-red-700",
-    },
-    error: {
-      label: "Check failed",
-      color: "bg-amber-50 text-amber-700",
-    },
-    not_applicable: {
-      label: "HTTP",
-      color: "bg-slate-100 text-slate-600",
-    },
+    valid: { label: "Valid", type: "success" },
+    expiring: { label: "Expiring", type: "warning" },
+    expired: { label: "Expired", type: "danger" },
+    invalid: { label: "Invalid", type: "danger" },
+    error: { label: "Check failed", type: "warning" },
+    not_applicable: { label: "HTTP", type: "neutral" },
   };
 
-  return styles[ssl.status] || {
-    label: "Pending",
-    color: "bg-slate-100 text-slate-600",
+  return styles[ssl.status] || { label: "Pending", type: "pending" };
+}
+
+function StatusBadge({ status }) {
+  const normalized = (status || "pending").toLowerCase();
+
+  const labels = {
+    up: "Operational",
+    down: "Down",
+    paused: "Paused",
+    pending: "Pending",
+    success: "Operational",
+    resolved: "Resolved",
+    open: "Open",
   };
+
+  return (
+    <span className={`pulse-badge pulse-badge-${normalized}`}>
+      <span className="pulse-status-dot" />
+      {labels[normalized] || status}
+    </span>
+  );
+}
+
+function StatCard({ title, value, subtitle, icon: Icon, accent }) {
+  return (
+    <article className="pulse-card pulse-stat-card">
+      <div className="pulse-stat-top">
+        <span className="pulse-stat-label">{title}</span>
+        <span className={`pulse-stat-icon ${accent || ""}`}>
+          <Icon size={19} />
+        </span>
+      </div>
+      <div className="pulse-stat-value">{value}</div>
+      <p className="pulse-stat-subtitle">{subtitle}</p>
+    </article>
+  );
 }
 
 export default function App() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+const handleNavigation = (section) => {
+  if (section === "status") {
+    navigate("/status-pages");
+    return;
+  }
+
+  if (section === "overview") {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+
+  document.getElementById(section)?.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
+};
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem("pulse-theme") || "dark"
+  );
 
   const [monitors, setMonitors] = useState([]);
+  const [liveHealth, setLiveHealth] = useState({});
   const [incidents, setIncidents] = useState([]);
   const [stats, setStats] = useState([]);
   const [chartHistory, setChartHistory] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showModal, setShowModal] = useState(false);
+  const [editingMonitorId, setEditingMonitorId] = useState(null);
   const [search, setSearch] = useState("");
   const [formLoading, setFormLoading] = useState(false);
 
@@ -76,30 +137,40 @@ export default function App() {
     intervalSec: 60,
   });
 
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("pulse-theme", theme);
+  }, [theme]);
+
   const fetchDashboard = useCallback(async () => {
     try {
       setError("");
+
       const [response, historyResponse] = await Promise.all([
         api.get("/monitors"),
         api.get("/monitors/history/uptime?hours=24"),
       ]);
+
       const monitorList = response.data.monitors || [];
-      setChartHistory(historyResponse.data.history || []);
 
       setMonitors(monitorList);
+      setChartHistory(historyResponse.data.history || []);
 
       const results = await Promise.all(
         monitorList.map(async (monitor) => {
           try {
-            const [statResponse, incidentResponse] = await Promise.all([
-              api.get(`/monitors/${monitor._id}/stats`),
-              api.get(`/monitors/${monitor._id}/incidents`),
-            ]);
+            const [statResponse, incidentResponse, checkResponse] =
+              await Promise.all([
+                api.get(`/monitors/${monitor._id}/stats`),
+                api.get(`/monitors/${monitor._id}/incidents`),
+                api.get(`/monitors/${monitor._id}/checks`),
+              ]);
 
             return {
               id: monitor._id,
               stats: statResponse.data.stats,
               incidents: incidentResponse.data.incidents || [],
+              latestCheck: checkResponse.data.checks?.[0],
             };
           } catch {
             return {
@@ -113,6 +184,23 @@ export default function App() {
 
       setStats(results);
       setIncidents(results.flatMap((item) => item.incidents));
+
+      setLiveHealth((previous) => {
+        const updated = { ...previous };
+
+        results.forEach((item) => {
+          if (item.latestCheck) {
+            updated[item.id] = {
+              status: item.latestCheck.ok ? "up" : "down",
+              statusCode: item.latestCheck.statusCode,
+              responseTimeMs: item.latestCheck.responseTimeMs,
+              lastCheckedAt: item.latestCheck.ts,
+            };
+          }
+        });
+
+        return updated;
+      });
     } catch (err) {
       setError(err.response?.data?.message || "Unable to load dashboard");
     } finally {
@@ -120,37 +208,83 @@ export default function App() {
     }
   }, []);
 
+  const handleRealtimeUpdate = useCallback(
+    (data) => {
+      setLiveHealth((previous) => ({
+        ...previous,
+        [data.monitorId]: data,
+      }));
+
+      fetchDashboard();
+    },
+    [fetchDashboard]
+  );
+
   useEffect(() => {
     fetchDashboard();
   }, [fetchDashboard]);
 
-  const addMonitor = async (e) => {
-    e.preventDefault();
+  const resetForm = () => {
+    setForm({
+      name: "",
+      url: "",
+      method: "GET",
+      expectedStatus: 200,
+      intervalSec: 60,
+    });
+  };
+
+  const openCreateModal = () => {
+    setEditingMonitorId(null);
+    resetForm();
+    setError("");
+    setShowModal(true);
+  };
+
+  const openEditModal = (monitor) => {
+    setEditingMonitorId(monitor._id);
+    setForm({
+      name: monitor.name || "",
+      url: monitor.url || "",
+      method: monitor.method || "GET",
+      expectedStatus: monitor.expectedStatus ?? 200,
+      intervalSec: monitor.intervalSec ?? 60,
+    });
+    setError("");
+    setShowModal(true);
+  };
+
+  const closeMonitorModal = () => {
+    setShowModal(false);
+    setEditingMonitorId(null);
+    resetForm();
+  };
+
+  const saveMonitor = async (event) => {
+    event.preventDefault();
     setFormLoading(true);
     setError("");
 
+    const payload = {
+      ...form,
+      expectedStatus: Number(form.expectedStatus),
+      intervalSec: Number(form.intervalSec),
+    };
+
     try {
-      await api.post("/monitors", {
-        ...form,
-        expectedStatus: Number(form.expectedStatus),
-        intervalSec: Number(form.intervalSec),
-      });
+      if (editingMonitorId) {
+        await api.put(`/monitors/${editingMonitorId}`, payload);
+      } else {
+        await api.post("/monitors", payload);
+      }
 
-      setShowModal(false);
-      setForm({
-        name: "",
-        url: "",
-        method: "GET",
-        expectedStatus: 200,
-        intervalSec: 60,
-      });
-
+      closeMonitorModal();
       await fetchDashboard();
     } catch (err) {
       setError(
         err.response?.data?.message ||
-        err.response?.data?.errors?.[0] ||
-        "Could not create monitor"
+          err.response?.data?.errors?.[0] ||
+          "Unable to save monitor"
       );
     } finally {
       setFormLoading(false);
@@ -182,17 +316,17 @@ export default function App() {
   };
 
   const filteredMonitors = monitors.filter((monitor) =>
-    `${monitor.name} ${monitor.url}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
+    `${monitor.name} ${monitor.url}`.toLowerCase().includes(search.toLowerCase())
   );
 
   const totalChecks = stats.reduce(
-    (sum, item) => sum + (item.stats?.totalChecks || 0), 0
+    (sum, item) => sum + (item.stats?.totalChecks || 0),
+    0
   );
 
   const successfulChecks = stats.reduce(
-    (sum, item) => sum + (item.stats?.successfulChecks || 0), 0
+    (sum, item) => sum + (item.stats?.successfulChecks || 0),
+    0
   );
 
   const avgUptime = totalChecks
@@ -200,19 +334,28 @@ export default function App() {
     : "0.00";
 
   const responseSamples = stats.reduce(
-    (sum, item) => sum + (item.stats?.responseTimeSampleCount || 0), 0
+    (sum, item) => sum + (item.stats?.responseTimeSampleCount || 0),
+    0
   );
+
   const avgResponse = responseSamples
-    ? Math.round(stats.reduce(
-        (sum, item) => sum + (
-          (item.stats?.averageResponseTimeMs || 0) *
-          (item.stats?.responseTimeSampleCount || 0)
-        ), 0
-      ) / responseSamples)
+    ? Math.round(
+        stats.reduce(
+          (sum, item) =>
+            sum +
+            (item.stats?.averageResponseTimeMs || 0) *
+              (item.stats?.responseTimeSampleCount || 0),
+          0
+        ) / responseSamples
+      )
     : 0;
 
   const activeIncidents = incidents.filter(
     (incident) => !incident.resolvedAt
+  ).length;
+
+  const operational = monitors.filter(
+    (monitor) => monitor.status === "active"
   ).length;
 
   const chartData = chartHistory.map((point) => ({
@@ -221,348 +364,448 @@ export default function App() {
       minute: "2-digit",
     }),
     uptime: point.uptime,
-    checks: point.totalChecks,
   }));
-  const hasChartHistory = chartHistory.some((point) => point.totalChecks > 0);
 
-  const operational = monitors.filter(
-    (monitor) => monitor.status === "active"
-  ).length;
+  const hasChartHistory = chartHistory.some(
+    (point) => point.totalChecks > 0
+  );
+
+  const navItems = [
+    { label: "Overview", icon: LayoutDashboard, href: "/", active: true },
+    { label: "Monitors", icon: Globe, href: "/#monitors" },
+    { label: "Incidents", icon: AlertTriangle, href: "/#incidents" },
+    { label: "Status Pages", icon: ExternalLink, href: "/status-pages" },
+  ];
 
   return (
-    <div className="min-h-screen bg-[#F5F9FE] text-navy">
+    <div className="pulse-app">
+      <RealtimeMonitorSync onUpdate={handleRealtimeUpdate} />
 
-      {/* Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-slate-200 bg-white px-5 py-7 lg:flex">
-        <div className="flex items-center gap-3 px-2">
-          <div className="rounded-xl bg-brand-500 p-2.5 text-white">
+      <aside className="pulse-sidebar">
+        <Link to="/" className="pulse-brand">
+          <span className="pulse-brand-icon">
             <Activity size={23} />
-          </div>
-          <div>
-            <h1 className="text-xl font-extrabold">Pulse</h1>
-            <p className="text-xs text-slate-400">Uptime Monitoring</p>
-          </div>
+          </span>
+          <span>
+            <strong>Pulse</strong>
+            <small>Uptime Monitoring</small>
+          </span>
+        </Link>
+
+        <div className="pulse-workspace">
+          <span className="pulse-workspace-dot" />
+          Personal workspace
         </div>
 
-        <p className="mb-3 mt-12 px-3 text-xs font-bold uppercase tracking-widest text-slate-400">
-          Workspace
-        </p>
+        <p className="pulse-nav-heading">WORKSPACE</p>
+<nav className="pulse-nav">
+  {navItems.map((item) => {
+    const Icon = item.icon;
 
-        <nav className="space-y-2">
-          <a href="#" className="flex items-center gap-3 rounded-xl bg-brand-50 px-4 py-3 font-semibold text-brand-600">
-            <LayoutDashboard size={19} /> Overview
-          </a>
-          <a href="#monitors" className="flex items-center gap-3 rounded-xl px-4 py-3 text-slate-500 hover:bg-slate-50">
-            <Globe size={19} /> Monitors
-          </a>
-          <a href="#incidents" className="flex items-center gap-3 rounded-xl px-4 py-3 text-slate-500 hover:bg-slate-50">
-            <AlertTriangle size={19} /> Incidents
-          </a>
-        </nav>
+    return (
+      <button
+        key={item.label}
+        type="button"
+        title={item.label}
+        aria-label={item.label}
+        onClick={() =>
+          handleNavigation(
+            item.label === "Overview"
+              ? "overview"
+              : item.label === "Monitors"
+                ? "monitors"
+                : item.label === "Incidents"
+                  ? "incidents"
+                  : "status"
+          )
+        }
+        className={`pulse-nav-tile ${item.active ? "active" : ""}`}
+      >
+        <Icon size={21} />
 
-        <p className="mb-3 mt-10 px-3 text-xs font-bold uppercase tracking-widest text-slate-400">
-          Account
-        </p>
+        {item.label === "Incidents" && activeIncidents > 0 && (
+          <span className="pulse-nav-count">{activeIncidents}</span>
+        )}
+      </button>
+    );
+  })}
+</nav>
+
+        <p className="pulse-nav-heading pulse-account-heading">ACCOUNT</p>
+
+        <button
+          onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+          className="pulse-nav-item pulse-nav-button"
+        >
+          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+          <span>{theme === "dark" ? "Light appearance" : "Dark appearance"}</span>
+        </button>
+
+        <Link to="/status-pages" className="pulse-nav-item">
+          <Settings size={18} />
+          <span>Manage status pages</span>
+        </Link>
 
         <button
           onClick={logout}
-          className="flex items-center gap-3 rounded-xl px-4 py-3 text-slate-500 hover:bg-red-50 hover:text-red-600"
+          className="pulse-nav-item pulse-nav-button pulse-logout"
         >
-          <LogOut size={19} /> Logout
+          <LogOut size={18} />
+          <span>Log out</span>
         </button>
 
-        <div className="mt-auto rounded-2xl bg-brand-50 p-4">
-          <div className="flex items-center gap-2 font-bold text-brand-700">
-            <Zap size={17} /> Pulse Monitoring
+        <div className="pulse-sidebar-bottom">
+          <div className="pulse-sidebar-promo">
+            <div className="pulse-promo-icon">
+              <Zap size={17} />
+            </div>
+            <strong>Stay ahead of downtime.</strong>
+            <p>Pulse keeps an eye on your services around the clock.</p>
           </div>
-          <p className="mt-2 text-xs text-slate-500">
-            Keeping your services reliable.
-          </p>
+
+          <div className="pulse-user">
+            <div className="pulse-avatar">
+              {(user?.email || "U")[0].toUpperCase()}
+            </div>
+            <div className="pulse-user-info">
+              <strong>{user?.email || "Your account"}</strong>
+              <small>Workspace owner</small>
+            </div>
+          </div>
         </div>
       </aside>
 
-      {/* Main */}
-      <main className="min-h-screen lg:ml-64">
-
-        {/* Header */}
-        <header className="sticky top-0 z-10 flex h-20 items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur-xl sm:px-8">
+      <main className="pulse-main">
+        <header className="pulse-header">
           <div>
-            <p className="text-xs text-slate-400">Workspace / Overview</p>
-            <h2 className="mt-1 font-bold">Dashboard</h2>
+            <div className="pulse-breadcrumb">Workspace / Overview</div>
+            <h1>Dashboard</h1>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="pulse-header-actions">
+            <span className="pulse-live-indicator">
+              <span className="pulse-status-dot online" />
+              Live monitoring
+            </span>
+
             <button
+              className="pulse-icon-button"
               onClick={fetchDashboard}
-              className="rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50"
               title="Refresh dashboard"
+              aria-label="Refresh dashboard"
             >
-              <RefreshCw size={19} />
+              <RefreshCw size={18} />
             </button>
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-100 font-bold text-brand-700">
-              {(user?.email || "S")[0].toUpperCase()}
+
+            <button
+              className="pulse-icon-button"
+              onClick={() =>
+                setTheme((current) => current === "dark" ? "light" : "dark")
+              }
+              title="Toggle theme"
+              aria-label="Toggle theme"
+            >
+              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+
+            <div className="pulse-avatar pulse-header-avatar">
+              {(user?.email || "U")[0].toUpperCase()}
             </div>
           </div>
         </header>
 
-        <div className="mx-auto max-w-7xl space-y-8 p-5 sm:p-8">
-
-          {/* Welcome */}
-          <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="pulse-content">
+          <section className="pulse-welcome">
             <div>
-              <h1 className="text-2xl font-bold sm:text-3xl">
-                Welcome back! 👋
-              </h1>
-              <p className="mt-2 text-sm text-slate-500">
-                Here's what's happening with your services.
-              </p>
+              <div className="pulse-eyebrow">YOUR INFRASTRUCTURE AT A GLANCE</div>
+              <h2>Welcome back 👋</h2>
+              <p>Here's what's happening with your services today.</p>
             </div>
 
-            <button
-              onClick={() => setShowModal(true)}
-              className="flex items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-500/20 hover:bg-brand-600"
-            >
-              <Plus size={18} /> Add Monitor
+            <button className="pulse-primary-button" onClick={openCreateModal}>
+              <Plus size={18} />
+              Add monitor
             </button>
           </section>
 
           {error && (
-            <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
-              {error}
-              <button onClick={() => setError("")}><X size={17} /></button>
+            <div className="pulse-alert pulse-alert-danger">
+              <AlertTriangle size={18} />
+              <span>{error}</span>
+              <button onClick={() => setError("")} aria-label="Dismiss error">
+                <X size={17} />
+              </button>
             </div>
           )}
 
-          {/* Status banner */}
-          <section className={`flex items-center gap-4 rounded-2xl border p-5 ${
-            activeIncidents > 0
-              ? "border-red-200 bg-red-50"
-              : "border-emerald-200 bg-emerald-50"
-          }`}>
-            {activeIncidents > 0
-              ? <AlertTriangle className="text-red-600" size={25} />
-              : <CheckCircle2 className="text-emerald-600" size={25} />
-            }
-            <div>
-              <h3 className="font-bold">
+          <section
+            className={`pulse-health-banner ${
+              activeIncidents > 0 ? "has-incident" : ""
+            }`}
+          >
+            <div className="pulse-health-icon">
+              {activeIncidents > 0 ? (
+                <AlertTriangle size={22} />
+              ) : (
+                <CheckCircle2 size={22} />
+              )}
+            </div>
+            <div className="pulse-health-copy">
+              <strong>
                 {activeIncidents > 0
-                  ? `${activeIncidents} active incidents detected`
-                  : "No active incidents"}
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
+                  ? `${activeIncidents} active incident${activeIncidents > 1 ? "s" : ""} detected`
+                  : "All monitored systems are stable"}
+              </strong>
+              <p>
                 {activeIncidents > 0
-                  ? "Check your affected services below."
-                  : "Your monitoring workspace is running."}
+                  ? "Some services need your attention."
+                  : "No active incidents have been reported by your monitors."}
               </p>
             </div>
+            <span className="pulse-health-label">
+              {activeIncidents > 0 ? "ACTION NEEDED" : "SYSTEM HEALTHY"}
+            </span>
           </section>
 
-          {/* Statistics */}
-          <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              { title: "Total Monitors", value: monitors.length, icon: Globe },
-              { title: "Active Monitors", value: operational, icon: Activity },
-              { title: "Average Uptime", value: `${avgUptime}%`, icon: CheckCircle2 },
-              { title: "Avg. Response", value: `${avgResponse} ms`, icon: Clock },
-            ].map((item) => (
-              <div key={item.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-slate-500">{item.title}</p>
-                  <div className="rounded-xl bg-brand-50 p-2.5 text-brand-600">
-                    <item.icon size={19} />
-                  </div>
-                </div>
-                <h2 className="mt-4 text-3xl font-bold">{item.value}</h2>
-                <p className="mt-2 text-xs text-slate-400">Based on stored monitor data</p>
+          <section className="pulse-stats-grid">
+            <StatCard
+              title="Total monitors"
+              value={monitors.length}
+              subtitle="Configured endpoints"
+              icon={Globe}
+              accent="blue"
+            />
+            <StatCard
+              title="Active monitors"
+              value={operational}
+              subtitle="Currently enabled"
+              icon={Activity}
+              accent="green"
+            />
+            <StatCard
+              title="Average uptime"
+              value={`${avgUptime}%`}
+              subtitle="Based on recorded checks"
+              icon={CheckCircle2}
+              accent="purple"
+            />
+            <StatCard
+              title="Avg. response time"
+              value={`${avgResponse} ms`}
+              subtitle="Across available samples"
+              icon={Clock}
+              accent="orange"
+            />
+          </section>
+
+          <section className="pulse-card pulse-chart-card">
+            <div className="pulse-section-heading">
+              <div>
+                <h3>Uptime overview</h3>
+                <p>Historical uptime across your monitored services · 24 hours</p>
               </div>
-            ))}
-          </section>
+              <span className="pulse-chart-tag">LAST 24 HOURS</span>
+            </div>
 
-          {/* Uptime chart */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h3 className="font-bold">Uptime Overview</h3>
-            <p className="mt-1 text-sm text-slate-400">
-              Average historical uptime across stored checks
-            </p>
-
-            <div className="mt-7 h-64">
+            <div className="pulse-chart">
               {hasChartHistory ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={chartData}>
                     <defs>
-                      <linearGradient id="uptimeGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#1686D9" stopOpacity={0.25} />
-                        <stop offset="95%" stopColor="#1686D9" stopOpacity={0} />
+                      <linearGradient id="pulseUptimeGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#648cff" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#648cff" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E9EFF5" vertical={false} />
-                    <XAxis dataKey="time" tick={{ fill: "#94A3B8", fontSize: 12 }} axisLine={false} tickLine={false} />
-                    <YAxis domain={[0, 100]} tick={{ fill: "#94A3B8", fontSize: 12 }} axisLine={false} tickLine={false} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="uptime" connectNulls={false} stroke="#1686D9" strokeWidth={3} fill="url(#uptimeGradient)" />
+                    <CartesianGrid
+                      stroke="var(--border)"
+                      strokeDasharray="4 5"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="time"
+                      tick={{ fill: "var(--muted)", fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      tick={{ fill: "var(--muted)", fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(value) => `${value}%`}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        background: "var(--surface)",
+                        border: "1px solid var(--border)",
+                        borderRadius: 10,
+                        color: "var(--text)",
+                      }}
+                      formatter={(value) => [`${value}%`, "Uptime"]}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="uptime"
+                      stroke="#648cff"
+                      strokeWidth={2.5}
+                      fill="url(#pulseUptimeGradient)"
+                      connectNulls={false}
+                    />
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="flex h-full items-center justify-center text-sm text-slate-400">
-                  No check history available in the last 24 hours yet.
+                <div className="pulse-empty-chart">
+                  <Activity size={28} />
+                  <strong>No uptime history yet</strong>
+                  <span>Historical data will appear as your monitors run checks.</span>
                 </div>
               )}
             </div>
           </section>
 
-          {/* Monitors */}
-          <section id="monitors" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5 sm:p-6">
+          <section id="monitors" className="pulse-card pulse-monitors-card">
+            <div className="pulse-section-heading pulse-monitor-heading">
               <div>
-                <h3 className="font-bold">Your Monitors</h3>
-                <p className="mt-1 text-sm text-slate-400">
-                  Your actual monitored endpoints
-                </p>
+                <h3>Your monitors</h3>
+                <p>Manage and monitor your website and API endpoints.</p>
               </div>
 
-              <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
-                <Search size={16} className="text-slate-400" />
+              <label className="pulse-search">
+                <Search size={16} />
                 <input
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search monitors..."
-                  className="w-36 text-sm outline-none"
                 />
-              </div>
+              </label>
             </div>
 
             {loading ? (
-              <div className="p-10 text-center text-slate-400">Loading monitors...</div>
+              <div className="pulse-empty-state">
+                <RefreshCw size={24} className="pulse-loading-icon" />
+                <p>Loading your monitors...</p>
+              </div>
             ) : filteredMonitors.length === 0 ? (
-              <div className="p-10 text-center">
-                <Globe size={35} className="mx-auto text-brand-300" />
-                <p className="mt-3 font-semibold">No monitors found</p>
-                <p className="mt-1 text-sm text-slate-400">
-                  Add your first website or API to start monitoring.
+              <div className="pulse-empty-state">
+                <Globe size={30} />
+                <strong>
+                  {search ? "No matching monitors" : "No monitors yet"}
+                </strong>
+                <p>
+                  {search
+                    ? "Try searching with a different name or URL."
+                    : "Add your first website or API to start monitoring."}
                 </p>
+                {!search && (
+                  <button className="pulse-primary-button" onClick={openCreateModal}>
+                    <Plus size={17} /> Add your first monitor
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[950px] text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
+              <div className="pulse-table-wrap">
+                <table className="pulse-table">
+                  <thead>
                     <tr>
-                      <th className="px-6 py-4">Monitor</th>
-                      <th className="px-6 py-4">Status</th>
-                      <th className="px-6 py-4">Uptime</th>
-                      <th className="px-6 py-4">Response</th>
-                      <th className="px-6 py-4">SSL Certificate</th>
-                      <th className="px-6 py-4">Actions</th>                     
+                      <th>Monitor</th>
+                      <th>Status</th>
+                      <th>Uptime</th>
+                      <th>Response</th>
+                      <th>SSL</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
-
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {filteredMonitors.map((monitor) => {
                       const monitorStats = stats.find(
                         (item) => item.id === monitor._id
                       )?.stats;
 
+                      const health = liveHealth[monitor._id];
+                      const status =
+                        monitor.status === "paused"
+                          ? "paused"
+                          : health?.status || "pending";
+
+                      const ssl = monitor.ssl;
+                      const sslDisplay = getSslDisplay(ssl);
+
                       return (
-                        <tr key={monitor._id} className="hover:bg-slate-50">
-                         <td className="px-6 py-5">
-  <button
-    onClick={() => {
-      window.location.href = `/monitor/${monitor._id}`;
-    }}
-    className="text-left font-semibold text-brand-600 hover:underline"
-  >
-    {monitor.name}
-  </button>
-
-  <p className="mt-1 text-xs text-slate-400">
-    {monitor.url}
-  </p>
-</td>
-
-                          <td className="px-6 py-5">
-                            <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                              monitor.status === "active"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-amber-50 text-amber-700"
-                            }`}>
-                              {monitor.status === "active" ? "Active" : "Paused"}
-                            </span>
+                        <tr key={monitor._id}>
+                          <td>
+                            <Link
+                              to={`/monitor/${monitor._id}`}
+                              className="pulse-monitor-name"
+                            >
+                              {monitor.name}
+                              <ArrowUpRight size={14} />
+                            </Link>
+                            <span className="pulse-monitor-url">{monitor.url}</span>
                           </td>
 
-                          <td className="px-6 py-5 font-semibold">
+                          <td>
+                            <StatusBadge status={status} />
+                            {health?.lastCheckedAt && (
+                              <span className="pulse-last-check">
+                                Checked {new Date(health.lastCheckedAt).toLocaleTimeString()}
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="pulse-table-strong">
                             {monitorStats
                               ? `${monitorStats.uptimePercentage}%`
-                              : "No data"}
+                              : "—"}
                           </td>
 
-                          <td className="px-6 py-5 text-slate-500">
+                          <td>
                             {monitorStats
                               ? `${monitorStats.averageResponseTimeMs} ms`
                               : "—"}
                           </td>
-                          
-<td className="px-6 py-5">
-  {(() => {
-    const ssl = monitor.ssl;
-    const display = getSslDisplay(ssl);
 
-    return (
-      <div className="min-w-[145px]">
-        <span
-          title={ssl?.error || display.label}
-          className={`rounded-full px-3 py-1.5 text-xs font-semibold ${display.color}`}
-        >
-          {display.label}
-        </span>
+                          <td>
+                            <span className={`pulse-badge pulse-badge-${sslDisplay.type}`}>
+                              {sslDisplay.label}
+                            </span>
+                            {ssl?.daysRemaining != null &&
+                              ssl.status !== "error" &&
+                              ssl.status !== "not_applicable" && (
+                                <span className="pulse-last-check">
+                                  {ssl.daysRemaining <= 0
+                                    ? "Certificate expired"
+                                    : `${ssl.daysRemaining} days remaining`}
+                                </span>
+                              )}
+                          </td>
 
-        {ssl?.daysRemaining !== null &&
-          ssl?.daysRemaining !== undefined &&
-          ssl.status !== "error" &&
-          ssl.status !== "not_applicable" && (
-            <p className="mt-2 text-xs text-slate-500">
-              {ssl.daysRemaining <= 0
-                ? "Certificate expired"
-                : `${ssl.daysRemaining} days remaining`}
-            </p>
-          )}
-
-        {ssl?.expiresAt && (
-          <p className="mt-1 text-xs text-slate-400">
-            Expires: {new Date(ssl.expiresAt).toLocaleDateString()}
-          </p>
-        )}
-
-        {ssl?.issuer && (
-          <p
-            className="mt-1 max-w-[180px] truncate text-xs text-slate-400"
-            title={ssl.issuer}
-          >
-            {ssl.issuer}
-          </p>
-        )}
-      </div>
-    );
-  })()}
-</td>
-
-                          <td className="px-6 py-5">
-                            <div className="flex items-center gap-3">
+                          <td>
+                            <div className="pulse-row-actions">
                               <button
+                                className="pulse-action-button"
                                 onClick={() => updateStatus(monitor)}
                                 title={monitor.status === "active" ? "Pause" : "Resume"}
-                                className="text-brand-600 hover:text-brand-800"
                               >
-                                {monitor.status === "active"
-                                  ? <Pause size={18} />
-                                  : <Play size={18} />
-                                }
+                                {monitor.status === "active" ? (
+                                  <Pause size={16} />
+                                ) : (
+                                  <Play size={16} />
+                                )}
                               </button>
-
                               <button
+                                className="pulse-action-button"
+                                onClick={() => openEditModal(monitor)}
+                                title="Edit monitor"
+                              >
+                                <Pencil size={16} />
+                              </button>
+                              <button
+                                className="pulse-action-button danger"
                                 onClick={() => deleteMonitor(monitor._id)}
                                 title="Delete monitor"
-                                className="text-red-500 hover:text-red-700"
                               >
-                                <Trash2 size={18} />
+                                <Trash2 size={16} />
                               </button>
                             </div>
                           </td>
@@ -575,138 +818,158 @@ export default function App() {
             )}
           </section>
 
-          {/* Incidents */}
-          <section id="incidents" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex items-center justify-between">
+          <section id="incidents" className="pulse-card pulse-incidents-card">
+            <div className="pulse-section-heading">
               <div>
-                <h3 className="font-bold">Recent Incidents</h3>
-                <p className="mt-1 text-sm text-slate-400">Incident history from your monitors</p>
+                <h3>Recent incidents</h3>
+                <p>Latest events reported by your monitors.</p>
               </div>
-              <AlertTriangle className="text-brand-500" size={21} />
+              <AlertTriangle size={20} className="pulse-heading-icon" />
             </div>
 
             {incidents.length === 0 ? (
-              <p className="mt-6 text-sm text-slate-400">No incidents recorded yet.</p>
+              <div className="pulse-incidents-empty">
+                <CheckCircle2 size={22} />
+                <span>No incidents recorded yet. That's good news!</span>
+              </div>
             ) : (
-              <div className="mt-5 space-y-3">
+              <div className="pulse-incident-list">
                 {incidents.slice(0, 5).map((incident) => (
-                  <div key={incident._id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
-                    <div>
-                      <p className="text-sm font-semibold">{incident.reason}</p>
-                      <p className="mt-1 text-xs text-slate-400">
-                        {new Date(incident.startedAt).toLocaleString()}
-                      </p>
+                  <div className="pulse-incident-row" key={incident._id}>
+                    <div className="pulse-incident-icon">
+                      <AlertTriangle size={17} />
                     </div>
-                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                      incident.resolvedAt
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-red-50 text-red-700"
-                    }`}>
-                      {incident.resolvedAt ? "Resolved" : "Open"}
-                    </span>
+                    <div className="pulse-incident-info">
+                      <strong>{incident.reason}</strong>
+                      <span>
+                        {new Date(incident.startedAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <StatusBadge
+                      status={incident.resolvedAt ? "resolved" : "open"}
+                    />
                   </div>
                 ))}
               </div>
             )}
           </section>
 
-          <footer className="pb-4 text-center text-xs text-slate-400">
-            Pulse Monitoring · Built for reliability.
+          <TelegramSettings />
+
+          <footer className="pulse-footer">
+            <span>Pulse Monitoring</span>
+            <span>Built for reliability.</span>
           </footer>
         </div>
       </main>
 
-      {/* Add Monitor Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="mb-6 flex items-center justify-between">
+        <div className="pulse-modal-backdrop" onMouseDown={closeMonitorModal}>
+          <div
+            className="pulse-modal"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="pulse-modal-heading">
               <div>
-                <h2 className="text-xl font-bold">Add New Monitor</h2>
-                <p className="mt-1 text-sm text-slate-400">Configure a website or API endpoint.</p>
+                <span className="pulse-eyebrow">MONITOR CONFIGURATION</span>
+                <h2>{editingMonitorId ? "Edit monitor" : "Add new monitor"}</h2>
+                <p>Configure the endpoint you want Pulse to monitor.</p>
               </div>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-700">
-                <X size={22} />
+              <button
+                className="pulse-icon-button"
+                onClick={closeMonitorModal}
+                aria-label="Close modal"
+              >
+                <X size={19} />
               </button>
             </div>
 
-            <form onSubmit={addMonitor} className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm font-semibold">Monitor Name</label>
+            <form onSubmit={saveMonitor} className="pulse-form">
+              <label>
+                Monitor name
                 <input
                   required
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="My Website"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-brand-500"
+                  onChange={(event) =>
+                    setForm({ ...form, name: event.target.value })
+                  }
+                  placeholder="My production API"
                 />
-              </div>
+              </label>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold">Website URL</label>
+              <label>
+                Website or API URL
                 <input
                   required
                   type="url"
                   value={form.url}
-                  onChange={(e) => setForm({ ...form, url: e.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, url: event.target.value })
+                  }
                   placeholder="https://example.com"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-brand-500"
                 />
-              </div>
+              </label>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-2 block text-sm font-semibold">Method</label>
+              <div className="pulse-form-grid">
+                <label>
+                  HTTP method
                   <select
                     value={form.method}
-                    onChange={(e) => setForm({ ...form, method: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm"
+                    onChange={(event) =>
+                      setForm({ ...form, method: event.target.value })
+                    }
                   >
                     <option>GET</option>
                     <option>HEAD</option>
                     <option>POST</option>
                   </select>
-                </div>
+                </label>
 
-                <div>
-                  <label className="mb-2 block text-sm font-semibold">Expected Status</label>
+                <label>
+                  Expected status
                   <input
                     type="number"
                     required
                     value={form.expectedStatus}
-                    onChange={(e) => setForm({ ...form, expectedStatus: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm"
+                    onChange={(event) =>
+                      setForm({ ...form, expectedStatus: event.target.value })
+                    }
                   />
-                </div>
+                </label>
               </div>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold">Check Interval</label>
+              <label>
+                Check interval
                 <select
                   value={form.intervalSec}
-                  onChange={(e) => setForm({ ...form, intervalSec: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm"
+                  onChange={(event) =>
+                    setForm({ ...form, intervalSec: event.target.value })
+                  }
                 >
                   <option value={60}>Every 1 minute</option>
                   <option value={300}>Every 5 minutes</option>
                   <option value={600}>Every 10 minutes</option>
                 </select>
-              </div>
+              </label>
 
-              <div className="flex gap-3 pt-3">
+              <div className="pulse-modal-actions">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
-                  className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-semibold"
+                  className="pulse-secondary-button"
+                  onClick={closeMonitorModal}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
+                  className="pulse-primary-button"
                   disabled={formLoading}
-                  className="flex-1 rounded-xl bg-brand-500 py-3 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60"
                 >
-                  {formLoading ? "Creating..." : "Create Monitor"}
+                  {formLoading
+                    ? "Saving..."
+                    : editingMonitorId
+                      ? "Save changes"
+                      : "Create monitor"}
                 </button>
               </div>
             </form>

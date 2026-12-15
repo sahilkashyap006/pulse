@@ -1,17 +1,33 @@
-import MonitorDetails from "./pages/MonitorDetails";
+
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 
 import App from "./App";
 import Auth from "./pages/Auth";
-import { AuthProvider, useAuth } from "./context/AuthContext";
+import MonitorDetails from "./pages/MonitorDetails";
+import StatusPages from "./pages/StatusPages";
+import PublicStatusPage from "./pages/PublicStatusPage";
+
+import {
+  AuthProvider,
+  useAuth,
+} from "./context/AuthContext";
 
 import "./index.css";
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
-  return isAuthenticated ? children : <Navigate to="/login" replace />;
+
+  return isAuthenticated
+    ? children
+    : <Navigate to="/login" replace />;
 }
 
 function AppRoutes() {
@@ -21,16 +37,36 @@ function AppRoutes() {
     <Routes>
       <Route
         path="/login"
-        element={isAuthenticated ? <Navigate to="/" replace /> : <Auth />}
+        element={
+          isAuthenticated
+            ? <Navigate to="/" replace />
+            : <Auth />
+        }
       />
+
       <Route
-  path="/monitor/:id"
-  element={
-    <ProtectedRoute>
-      <MonitorDetails />
-    </ProtectedRoute>
-  }
-/>
+        path="/monitor/:id"
+        element={
+          <ProtectedRoute>
+            <MonitorDetails />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/status-pages"
+        element={
+          <ProtectedRoute>
+            <StatusPages />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Public route: login is NOT required */}
+      <Route
+        path="/status/:slug"
+        element={<PublicStatusPage />}
+      />
 
       <Route
         path="/"
@@ -41,7 +77,10 @@ function AppRoutes() {
         }
       />
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route
+        path="*"
+        element={<Navigate to="/" replace />}
+      />
     </Routes>
   );
 }

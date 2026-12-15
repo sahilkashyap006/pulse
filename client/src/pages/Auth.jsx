@@ -1,29 +1,35 @@
 
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Activity,
-  Mail,
-  Lock,
-  ArrowRight,
+  Zap,
+  ShieldCheck,
+  ChartNoAxesCombined,
   Eye,
   EyeOff,
-  ShieldCheck,
-  Zap,
+  Mail,
+  LockKeyhole,
+  ArrowRight,
+  CheckCircle2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 export default function Auth() {
-  const [isLogin, setIsLogin] = useState(true);
-  const [showPassword, setShowPassword] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
+  const navigate = useNavigate();
   const { login, register } = useAuth();
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const isLogin = mode === "login";
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError("");
     setLoading(true);
 
@@ -34,222 +40,221 @@ export default function Auth() {
         await register(email, password);
       }
 
-      window.location.href = "/";
+      navigate("/", { replace: true });
     } catch (err) {
       setError(
         err.response?.data?.message ||
-        err.response?.data?.errors?.[0] ||
-        err.message ||
-        "Something went wrong. Please try again."
+          err.message ||
+          "Something went wrong. Please try again."
       );
     } finally {
       setLoading(false);
     }
   };
 
+  const changeMode = (nextMode) => {
+    setMode(nextMode);
+    setError("");
+    setPassword("");
+  };
+
   return (
-    <div className="flex min-h-screen bg-white">
+    <main className="auth-page">
+      <section className="auth-showcase">
+        <div className="auth-showcase-decoration auth-circle-one" />
+        <div className="auth-showcase-decoration auth-circle-two" />
+        <div className="auth-showcase-decoration auth-grid" />
 
-      {/* Left branding section */}
-      <section className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-[#075A9C] via-[#1686D9] to-[#75CBF8] p-12 text-white lg:flex">
-
-        <div className="absolute -right-32 -top-32 h-96 w-96 rounded-full border border-white/20" />
-        <div className="absolute -bottom-40 -left-32 h-[500px] w-[500px] rounded-full border border-white/20" />
-
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="rounded-xl bg-white/20 p-3 backdrop-blur">
-            <Activity size={27} />
+        <div className="auth-brand">
+          <div className="auth-brand-icon">
+            <Activity size={26} />
           </div>
-          <span className="text-2xl font-extrabold tracking-tight">
-            Pulse
-          </span>
+          <span>Pulse</span>
         </div>
 
-        <div className="relative z-10 max-w-lg">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm backdrop-blur">
+        <div className="auth-showcase-content">
+          <div className="auth-kicker">
             <Zap size={15} />
             Intelligent Uptime Monitoring
           </div>
 
-          <h1 className="text-5xl font-bold leading-tight">
+          <h1>
             Monitor smarter.
             <br />
-            Stay online.
+            <span>Stay online.</span>
           </h1>
 
-          <p className="mt-6 max-w-md text-lg leading-8 text-blue-50">
-            Monitor your websites and APIs, detect downtime,
-            track performance and keep your services reliable.
+          <p className="auth-showcase-description">
+            Monitor your websites and APIs, detect downtime, track performance
+            and keep your services reliable.
           </p>
 
-          <div className="mt-10 grid grid-cols-2 gap-4">
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur">
+          <div className="auth-feature-grid">
+            <div className="auth-feature">
               <Activity size={22} />
-              <p className="mt-3 font-semibold">Live Monitoring</p>
-              <p className="mt-1 text-xs text-blue-100">
-                Keep track of your services
-              </p>
+              <strong>Live Monitoring</strong>
+              <span>Keep track of your services.</span>
             </div>
 
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur">
+            <div className="auth-feature">
               <ShieldCheck size={22} />
-              <p className="mt-3 font-semibold">Incident Detection</p>
-              <p className="mt-1 text-xs text-blue-100">
-                Know when something goes wrong
-              </p>
+              <strong>Incident Detection</strong>
+              <span>Know when something goes wrong.</span>
+            </div>
+
+            <div className="auth-feature">
+              <ChartNoAxesCombined size={22} />
+              <strong>Performance Insights</strong>
+              <span>Understand your uptime and speed.</span>
+            </div>
+
+            <div className="auth-feature">
+              <Zap size={22} />
+              <strong>Instant Alerts</strong>
+              <span>Stay informed about downtime.</span>
             </div>
           </div>
         </div>
 
-        <p className="relative z-10 text-sm text-blue-100">
-          © 2026 Pulse Monitoring. Built for reliability.
-        </p>
+        <div className="auth-showcase-footer">
+          <span>
+            <span className="auth-footer-dot" />
+            Monitoring made simple.
+          </span>
+          <span>Pulse Monitoring</span>
+        </div>
       </section>
 
-      {/* Right authentication section */}
-      <section className="flex flex-1 items-center justify-center px-6 py-12">
-
-        <div className="w-full max-w-md">
-
-          <div className="mb-10 flex items-center gap-3 lg:hidden">
-            <div className="rounded-xl bg-brand-500 p-3 text-white">
-              <Activity size={25} />
+      <section className="auth-form-section">
+        <div className="auth-form-container">
+          <div className="auth-mobile-brand">
+            <div className="auth-brand-icon">
+              <Activity size={22} />
             </div>
-            <span className="text-2xl font-extrabold">Pulse</span>
+            <span>Pulse</span>
           </div>
 
-          <div className="mb-8">
-            <p className="mb-3 text-sm font-bold tracking-widest text-brand-600">
-              WELCOME TO PULSE
-            </p>
-
-            <h2 className="text-3xl font-bold tracking-tight text-navy">
-              {isLogin ? "Welcome back!" : "Create your account"}
-            </h2>
-
-            <p className="mt-3 text-sm leading-6 text-slate-500">
+          <div className="auth-form-heading">
+            <div className="auth-form-eyebrow">WELCOME TO PULSE</div>
+            <h2>{isLogin ? "Welcome back!" : "Create your account"}</h2>
+            <p>
               {isLogin
                 ? "Sign in to access your monitoring dashboard."
-                : "Create an account and start monitoring your services."}
+                : "Get started and keep your services running smoothly."}
             </p>
           </div>
 
-          {/* Login/Register switch */}
-          <div className="mb-7 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+          <div className="auth-mode-switch">
             <button
               type="button"
-              onClick={() => {
-                setIsLogin(true);
-                setError("");
-              }}
-              className={`rounded-lg py-3 text-sm font-semibold transition ${
-                isLogin
-                  ? "bg-white text-brand-600 shadow-sm"
-                  : "text-slate-500"
-              }`}
+              className={isLogin ? "selected" : ""}
+              onClick={() => changeMode("login")}
             >
               Sign In
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setIsLogin(false);
-                setError("");
-              }}
-              className={`rounded-lg py-3 text-sm font-semibold transition ${
-                !isLogin
-                  ? "bg-white text-brand-600 shadow-sm"
-                  : "text-slate-500"
-              }`}
+              className={!isLogin ? "selected" : ""}
+              onClick={() => changeMode("register")}
             >
               Sign Up
             </button>
           </div>
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {error && (
+            <div className="auth-error" role="alert">
+              <span>{error}</span>
+            </div>
+          )}
 
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-slate-700">
-                Email address
-              </label>
+          <form onSubmit={handleSubmit} className="auth-form">
+            <label className="auth-label">
+              Email address
 
-              <div className="flex items-center rounded-xl border border-slate-200 px-4 transition focus-within:border-brand-500 focus-within:ring-4 focus-within:ring-brand-100">
-                <Mail size={19} className="text-slate-400" />
-
+              <div className="auth-input-wrapper">
+                <Mail size={19} />
                 <input
                   type="email"
                   required
                   autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full bg-transparent px-3 py-4 text-sm outline-none"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
                 />
               </div>
-            </div>
+            </label>
 
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-slate-700">
-                Password
-              </label>
+            <label className="auth-label">
+              Password
 
-              <div className="flex items-center rounded-xl border border-slate-200 px-4 transition focus-within:border-brand-500 focus-within:ring-4 focus-within:ring-brand-100">
-                <Lock size={19} className="text-slate-400" />
-
+              <div className="auth-input-wrapper">
+                <LockKeyhole size={19} />
                 <input
                   type={showPassword ? "text" : "password"}
                   required
-                  minLength={8}
+                  minLength={6}
                   autoComplete={isLogin ? "current-password" : "new-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full bg-transparent px-3 py-4 text-sm outline-none"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
                 />
 
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="text-slate-400 hover:text-brand-600"
+                  className="auth-password-toggle"
+                  onClick={() => setShowPassword((current) => !current)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
                 >
-                  {showPassword ? (
-                    <EyeOff size={19} />
-                  ) : (
-                    <Eye size={19} />
-                  )}
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
-            </div>
+            </label>
 
-            {error && (
-              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-600">
-                {error}
+            {!isLogin && (
+              <div className="auth-password-hint">
+                <CheckCircle2 size={15} />
+                Use at least 6 characters.
               </div>
             )}
 
             <button
               type="submit"
+              className="auth-submit-button"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 py-4 text-sm font-bold text-white shadow-lg shadow-brand-500/20 transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading
                 ? "Please wait..."
                 : isLogin
-                  ? "Sign In"
-                  : "Create Account"}
+                  ? "Sign in to Pulse"
+                  : "Create account"}
 
               {!loading && <ArrowRight size={18} />}
             </button>
           </form>
 
-          <p className="mt-8 text-center text-xs leading-6 text-slate-400">
-            Secure access to your Pulse monitoring workspace.
-          </p>
+          <div className="auth-form-divider">
+            <span />
+            <small>SECURE ACCESS</small>
+            <span />
+          </div>
 
+          <div className="auth-security-note">
+            <ShieldCheck size={18} />
+            <span>Your monitoring workspace is protected.</span>
+          </div>
+
+          <p className="auth-switch-text">
+            {isLogin ? "Don't have an account?" : "Already have an account?"}
+            <button
+              type="button"
+              onClick={() => changeMode(isLogin ? "register" : "login")}
+            >
+              {isLogin ? "Create one" : "Sign in"}
+            </button>
+          </p>
         </div>
       </section>
-    </div>
+    </main>
   );
 }

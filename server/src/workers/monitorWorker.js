@@ -1,32 +1,68 @@
 
 const { Worker } = require("bullmq");
 const redisConnection = require("../config/redis");
+
+const app = require("../app");
+
 const Monitor = require("../models/Monitor");
 const User = require("../models/User");
 const Check = require("../models/Check");
 const Incident = require("../models/Incident");
+const AlertChannel = require("../models/AlertChannel");
+
 const { assertPublicHttpUrl } = require("../utils/urlSafety");
 const checkSSLCertificate = require("../utils/sslChecker");
 const sendEmail = require("../utils/emailService");
+const sendTelegramMessage = require("../utils/telegramService");
 
-// Send an alert to the owner of a monitor.
+// Send email and Telegram alerts to the monitor owner.
 async function sendMonitorAlert(monitor, subject, message) {
   try {
     const user = await User.findById(monitor.userId);
 
-    if (!user || !user.email) {
-      console.log(`No email recipient found for ${monitor.url}`);
+    if (!user) {
+      console.log(`User not found for ${monitor.url}`);
       return;
     }
 
-    await sendEmail({
-      to: user.email,
-      subject,
-      text: message,
-    });
+    // 1. Send email alert.
+    if (user.email) {
+      try {
+        await sendEmail({
+          to: user.email,
+          subject,
+          text: message,
+        });
+      } catch (err) {
+        console.error(`Alert email failed for ${monitor.url}:`, err.message);
+      }
+    }
+
+    // 2. Send Telegram alerts to verified channels.
+    try {
+      const telegramChannels = await AlertChannel.find({
+        userId: monitor.userId,
+        type: "telegram",
+        verified: true,
+      });
+
+      for (const channel of telegramChannels) {
+        try {
+          await sendTelegramMessage(channel.target, `${subject}\n\n${message}`);
+
+          console.log(`Telegram alert sent successfully for ${monitor.url}`);
+        } catch (err) {
+          console.error(
+            `Telegram alert failed for ${monitor.url}:`,
+            err.message
+          );
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch Telegram channels:", err.message);
+    }
   } catch (err) {
-    // Email failure should never stop uptime monitoring.
-    console.error(`Alert email failed for ${monitor.url}:`, err.message);
+    console.error(`Monitor alert failed for ${monitor.url}:`, err.message);
   }
 }
 
@@ -94,6 +130,7 @@ const monitorWorker = new Worker(
 
     // 3. Save the normal uptime check.
     const responseTimeMs = Date.now() - started;
+    const lastCheckedAt = new Date();
 
     await Check.create({
       monitorId: monitor._id,
@@ -103,18 +140,22 @@ const monitorWorker = new Worker(
       error,
     });
 
-    // 4. Manage incidents and send email alerts.
+    // 4. Manage incidents and send email + Telegram alerts.
     const openIncident = await Incident.findOne({
       monitorId: monitor._id,
       resolvedAt: null,
     }).sort({ startedAt: -1 });
 
+    let incidentStatus = openIncident ? "down" : "none";
+
     if (!ok && !openIncident) {
       const incident = await Incident.create({
         monitorId: monitor._id,
-        startedAt: new Date(),
+        startedAt: lastCheckedAt,
         reason: error || `Unexpected HTTP status ${statusCode}`,
       });
+
+      incidentStatus = "down";
 
       console.log(`INCIDENT OPENED: ${monitor.url}`);
 
@@ -131,8 +172,10 @@ Detected at: ${incident.startedAt.toISOString()}
 Pulse Monitoring`
       );
     } else if (ok && openIncident) {
-      openIncident.resolvedAt = new Date();
+      openIncident.resolvedAt = lastCheckedAt;
       await openIncident.save();
+
+      incidentStatus = "resolved";
 
       console.log(`INCIDENT RESOLVED: ${monitor.url}`);
 
@@ -148,13 +191,30 @@ Downtime reason: ${openIncident.reason}
 
 Pulse Monitoring`
       );
+    } else if (!ok) {
+      incidentStatus = "down";
     }
 
     // 5. Update last checked time.
     await Monitor.updateOne(
       { _id: monitor._id },
-      { $set: { lastCheckedAt: new Date() } }
+      { $set: { lastCheckedAt } }
     );
+
+    // 6. Send real-time update to the monitor owner's Socket.io room.
+    const io = app.get("io");
+
+    if (io) {
+      io.to(`user:${monitor.userId}`).emit("monitor:updated", {
+        monitorId: String(monitor._id),
+        status: ok ? "up" : "down",
+        statusCode,
+        responseTimeMs,
+        error,
+        lastCheckedAt,
+        incidentStatus,
+      });
+    }
 
     console.log(
       `Checked ${monitor.url}: ${ok ? "UP" : "DOWN"} (${responseTimeMs}ms)`
